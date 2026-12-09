@@ -1,7 +1,9 @@
 import { WithAuth } from "decentraland-gatsby/dist/entities/Auth/middleware"
 import { WithAuthProfile } from "decentraland-gatsby/dist/entities/Profile/middleware"
 
+import { createEventAdmin } from "./admin"
 import { createEvent } from "./createEvent"
+import EventModel from "../model"
 import * as utils from "../utils"
 
 jest.mock("decentraland-gatsby/dist/entities/Route/validate", () => ({
@@ -153,6 +155,68 @@ describe("createEvent — past-date temporal validation", () => {
           })
         )
       ).rejects.toThrow(/recurrence end date.*must be in the future/i)
+    })
+  })
+})
+
+describe("createEventAdmin", () => {
+  const baseBody = () => createRequest().body as Record<string, unknown>
+
+  beforeEach(() => {
+    ;(EventModel.selectNextStartAt as jest.Mock).mockReturnValue(
+      new Date("2030-01-01T00:00:00Z")
+    )
+    ;(EventModel.toPublic as jest.Mock).mockReturnValue({})
+    ;(utils.calculateRecurrentProperties as jest.Mock).mockReturnValue({
+      recurrent_dates: [new Date("2030-01-01T00:00:00Z")],
+      finish_at: new Date("2030-01-01T01:00:00Z"),
+      recurrent: false,
+      recurrent_until: null,
+      duration: 3600000,
+      start_at: new Date("2030-01-01T00:00:00Z"),
+    })
+  })
+
+  afterEach(() => {
+    jest.resetAllMocks()
+  })
+
+  describe("when the creator wallet is missing or invalid", () => {
+    it("should reject with a 400 error", async () => {
+      await expect(
+        createEventAdmin({ body: baseBody() } as any)
+      ).rejects.toThrow(/valid creator wallet/)
+      await expect(
+        createEventAdmin({ body: { ...baseBody(), user: "nope" } } as any)
+      ).rejects.toThrow(/valid creator wallet/)
+    })
+  })
+
+  describe("when the actor is empty", () => {
+    it("should reject with a 400 error", async () => {
+      await expect(
+        createEventAdmin({
+          body: { ...baseBody(), user: USER_ADDRESS, actor: " " },
+        } as any)
+      ).rejects.toThrow(/actor cannot be empty/)
+    })
+  })
+
+  describe("when the body is valid", () => {
+    it("should create a pending event owned by the given wallet without user/actor in the payload", async () => {
+      await createEventAdmin({
+        body: {
+          ...baseBody(),
+          user: USER_ADDRESS.toUpperCase().replace("0X", "0x"),
+          actor: "jarvis-agent",
+        },
+      } as any)
+
+      const created = (EventModel.create as jest.Mock).mock.calls[0][0]
+      expect(created.user).toBe(USER_ADDRESS)
+      expect(created.approved).toBe(false)
+      expect(created.rejected).toBe(false)
+      expect(created.actor).toBeUndefined()
     })
   })
 })

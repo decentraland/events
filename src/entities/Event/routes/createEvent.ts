@@ -10,12 +10,12 @@ import API from "decentraland-gatsby/dist/utils/api/API"
 import Land from "decentraland-gatsby/dist/utils/api/Land"
 import Time from "decentraland-gatsby/dist/utils/date/Time"
 import env from "decentraland-gatsby/dist/utils/env"
-import omit from "lodash/omit"
 
 import Communities from "../../../api/Communities"
 import Places from "../../../api/Places"
 import EventCategoryModel from "../../EventCategory/model"
 import { getAuthProfileSettings } from "../../ProfileSettings/routes/getAuthProfileSettings"
+import { ProfileSettingsSessionAttributes } from "../../ProfileSettings/types"
 import { notifyNewEvent } from "../../Slack/utils"
 import EventModel from "../model"
 import { newEventSchema } from "../schemas"
@@ -42,18 +42,33 @@ const EVENTS_BASE_URL = env(
   "https://events.decentraland.org"
 )
 
+export type CreateEventContext = {
+  /** Wallet that owns the event. */
+  user: string
+  /** Display name stored as `user_name`. */
+  userName: string | null
+  /** Notification settings used to render the response. */
+  profile: ProfileSettingsSessionAttributes
+}
+
 // TODO: associate event to a place id
 export async function createEvent(req: WithAuthProfile<WithAuth>) {
-  const user = req.auth!
-  const userProfile = req.authProfile!
-  const profile = await getAuthProfileSettings(req)
-  const data = req.body as EventAttributes
+  return createEventForUser(req.body as EventAttributes, {
+    user: req.auth!,
+    userName: req.authProfile!.name || null,
+    profile: await getAuthProfileSettings(req),
+  })
+}
+
+export async function createEventForUser(
+  data: EventAttributes,
+  { user, userName, profile }: CreateEventContext
+) {
   const hasCustomUrl = !!data?.url
 
   if (!data || typeof data !== "object" || Object.keys(data).length === 0) {
     throw new RequestError("Empty event data", RequestError.BadRequest, {
       body: data,
-      headers: omit(req.headers, ["authorization"]),
       user,
     })
   }
@@ -224,7 +239,7 @@ export async function createEvent(req: WithAuthProfile<WithAuth>) {
     place_id = world?.id || null
   }
 
-  const user_name = userProfile.name || null
+  const user_name = userName
   const next_start_at = EventModel.selectNextStartAt(
     recurrent.duration,
     recurrent.start_at,
