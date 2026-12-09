@@ -4,9 +4,14 @@ import RequestError from "decentraland-gatsby/dist/entities/Route/error"
 import handle from "decentraland-gatsby/dist/entities/Route/handle"
 import { withCors } from "decentraland-gatsby/dist/entities/Route/middleware"
 import routes from "decentraland-gatsby/dist/entities/Route/routes"
-import { Request } from "express"
+import { NextFunction, Request, Response } from "express"
 
-import { adminDeleteEvent, adminServiceProfile, patchEventAdmin } from "./admin"
+import {
+  adminDeleteEvent,
+  adminServiceProfile,
+  createEventAdmin,
+  patchEventAdmin,
+} from "./admin"
 import { createEvent } from "./createEvent"
 import { deleteEvent } from "./deleteEvent"
 import { getAttendingEventList } from "./getAttendingEventList"
@@ -46,6 +51,14 @@ async function getEventListRoute(req: MaybeAdminRequest) {
   return getEventList(req as Parameters<typeof getEventList>[0])
 }
 
+async function createEventRoute(req: MaybeAdminRequest) {
+  requireAuthOrAdmin(req)
+  if (req.isAdminBearer) {
+    return createEventAdmin(req as Parameters<typeof createEventAdmin>[0])
+  }
+  return createEvent(req as Parameters<typeof createEvent>[0])
+}
+
 async function patchEventRoute(req: MaybeAdminRequest) {
   requireAuthOrAdmin(req)
   if (req.isAdminBearer) {
@@ -62,6 +75,19 @@ async function deleteEventRoute(req: MaybeAdminRequest) {
   return deleteEvent(req as Parameters<typeof deleteEvent>[0])
 }
 
+// `withAuthProfile` requires a signed user; skip it for admin-bearer requests.
+const withProfile = withAuthProfile()
+function withAuthProfileUnlessAdmin(
+  req: Request,
+  res: Response,
+  next: NextFunction
+) {
+  if ((req as MaybeAdminRequest).isAdminBearer) {
+    return next()
+  }
+  return withProfile(req as any, res, next)
+}
+
 export default routes((router) => {
   const withAuth = auth()
   const withOptionalAuth = auth({ optional: true })
@@ -73,7 +99,13 @@ export default routes((router) => {
     adminBearer,
     handle(getEventListRoute as any)
   )
-  router.post("/events", withAuth, withAuthProfile(), handle(createEvent))
+  router.post(
+    "/events",
+    withOptionalAuth,
+    adminBearer,
+    withAuthProfileUnlessAdmin,
+    handle(createEventRoute as any)
+  )
   router.post(
     "/events/search",
     withPublicAccess,

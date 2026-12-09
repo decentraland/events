@@ -2,6 +2,7 @@ import RequestError from "decentraland-gatsby/dist/entities/Route/error"
 import { createValidator } from "decentraland-gatsby/dist/entities/Route/validate"
 import { AjvObjectSchema } from "decentraland-gatsby/dist/entities/Schema/types"
 import { Request } from "express"
+import isEthereumAddress from "validator/lib/isEthereumAddress"
 
 import {
   sendEventApproved,
@@ -30,6 +31,7 @@ import {
   editOwnEventAttributes,
 } from "../types"
 import { validateDeletedReason, validateRejectionReason } from "../utils"
+import { createEventForUser } from "./createEvent"
 import { updateEventWithOptions } from "./updateEvent"
 
 const DEFAULT_ADMIN_ACTOR = "jarvis-agent"
@@ -384,4 +386,32 @@ export async function patchEventAdmin(req: AdminEventRequest) {
       profile: adminServiceSessionProfile(event.user),
     }
   )
+}
+
+/**
+ * Creates an event on behalf of `body.user` (the creator wallet). `actor` is
+ * accepted for audit parity with the other admin writes and is stripped before
+ * validation. The event is created pending (`approved=false`) so it still goes
+ * through the regular review flow.
+ */
+export async function createEventAdmin(
+  req: Request<unknown, unknown, Record<string, unknown>>
+) {
+  const { user, actor, ...data } = bodyAsRecord(
+    req as unknown as AdminEventRequest
+  )
+  getActor({ actor })
+
+  if (typeof user !== "string" || !isEthereumAddress(user)) {
+    throw new RequestError(
+      "user must be a valid creator wallet address",
+      RequestError.BadRequest
+    )
+  }
+
+  return createEventForUser(data as unknown as EventAttributes, {
+    user,
+    userName: null,
+    profile: adminServiceSessionProfile(user.toLowerCase()),
+  })
 }
